@@ -2,111 +2,122 @@ using System.IO.Ports;
 using UnityEngine;
 using TMPro;
 
-public class Control_Arduino : MonoBehaviour
+public class ArduinoController : MonoBehaviour
 {
-    [Header("Configuración")]
-    public string puerto = "COM3";
+    [Header("Serial Configuration")]
+    public string portName = "COM3";
     public int baudRate = 9600;
 
     [Header("UI")]
-    public TMP_Text textoEstado;   
-    public TMP_Text textoComando;  
+    public TMP_Text statusText;
+    public TMP_Text commandText;
 
-    private SerialPort sp;
-    private string ultimoComando = "";
+    private SerialPort serialPort;
+    private string lastCommand = "";
+
+    private static readonly int READ_TIMEOUT_MS  = 50;
+    private static readonly int WRITE_TIMEOUT_MS = 50;
 
     void Start()
     {
         try
         {
-            sp = new SerialPort(puerto, baudRate);
-            sp.ReadTimeout  = 50;
-            sp.WriteTimeout = 50;
-            sp.Open();
-            ActualizarUI("Conectado a " + puerto, "---");
+            serialPort = new SerialPort(portName, baudRate);
+            serialPort.ReadTimeout  = READ_TIMEOUT_MS;
+            serialPort.WriteTimeout = WRITE_TIMEOUT_MS;
+            serialPort.Open();
+            UpdateUI("Connected to " + portName, "---");
         }
         catch (System.Exception e)
         {
-            Debug.LogError("Error puerto serial: " + e.Message);
-            ActualizarUI("ERROR: " + e.Message, "---");
+            Debug.LogError("Serial port error: " + e.Message);
+            UpdateUI("ERROR: " + e.Message, "---");
         }
     }
 
     void Update()
     {
-        if (sp == null || !sp.IsOpen) return;
+        if (serialPort == null || !serialPort.IsOpen) return;
 
+        HandleKeyboardInput();
+        ReadIncomingData();
+    }
 
-        string comando = "";
-        if      (Input.GetKey(KeyCode.W)) comando = "F";
-        else if (Input.GetKey(KeyCode.S)) comando = "B";
-        else if (Input.GetKey(KeyCode.A)) comando = "L";
-        else if (Input.GetKey(KeyCode.D)) comando = "R";
+    private void HandleKeyboardInput()
+    {
+        string command = "";
 
-        if (comando != "" && comando != ultimoComando)
+        if      (Input.GetKey(KeyCode.W)) command = "F";
+        else if (Input.GetKey(KeyCode.S)) command = "B";
+        else if (Input.GetKey(KeyCode.A)) command = "L";
+        else if (Input.GetKey(KeyCode.D)) command = "R";
+
+        if (command != "" && command != lastCommand)
         {
-            Enviar(comando);
-            ultimoComando = comando;
+            SendCommand(command);
+            lastCommand = command;
         }
 
-        if (Input.GetKeyUp(KeyCode.W) || Input.GetKeyUp(KeyCode.S) ||
-            Input.GetKeyUp(KeyCode.A) || Input.GetKeyUp(KeyCode.D))
+        bool anyKeyReleased = Input.GetKeyUp(KeyCode.W) || Input.GetKeyUp(KeyCode.S)
+                           || Input.GetKeyUp(KeyCode.A) || Input.GetKeyUp(KeyCode.D);
+        if (anyKeyReleased)
         {
-            Enviar("S");
-            ultimoComando = "";
+            SendCommand("S");
+            lastCommand = "";
         }
+    }
 
-
+    private void ReadIncomingData()
+    {
         try
         {
-            if (sp.BytesToRead > 0)
+            if (serialPort.BytesToRead > 0)
             {
-                string linea = sp.ReadLine().Trim();
-                ActualizarUI(linea, textoComando != null ? textoComando.text : "---");
+                string incomingLine = serialPort.ReadLine().Trim();
+                UpdateUI(incomingLine, commandText != null ? commandText.text : "---");
             }
         }
         catch { }
     }
 
+    // ── Button callbacks (UI) ─────────────────────────────────────────
+    public void OnForwardButton()  { SendCommand("F"); }
+    public void OnBackwardButton() { SendCommand("B"); }
+    public void OnLeftButton()     { SendCommand("L"); }
+    public void OnRightButton()    { SendCommand("R"); }
+    public void OnStopButton()     { SendCommand("S"); }
 
-    public void BotonAdelantar()  { Enviar("F"); }
-    public void BotonRetroceder() { Enviar("B"); }
-    public void BotonIzquierda()  { Enviar("L"); }
-    public void BotonDerecha()    { Enviar("R"); }
-    public void BotonDetener()    { Enviar("S"); }
-
-    public void SetVelocidad(int nivel)
+    public void SetSpeedLevel(int level)
     {
-        nivel = Mathf.Clamp(nivel, 0, 9);
-        Enviar("V" + nivel);
+        level = Mathf.Clamp(level, 0, 9);
+        SendCommand("V" + level);
     }
 
-
-    void Enviar(string cmd)
+    private void SendCommand(string command)
     {
         try
         {
-            sp.Write(cmd);
-            ActualizarUI("Conectado a " + puerto, "Enviando: " + cmd);
+            serialPort.Write(command);
+            UpdateUI("Connected to " + portName, "Sending: " + command);
         }
         catch (System.Exception e)
         {
-            Debug.LogError("Error al enviar: " + e.Message);
+            Debug.LogError("Send error: " + e.Message);
         }
     }
 
-    void ActualizarUI(string estado, string comando)
+    private void UpdateUI(string status, string command)
     {
-        if (textoEstado  != null) textoEstado.text  = estado;
-        if (textoComando != null) textoComando.text = comando;
+        if (statusText  != null) statusText.text  = status;
+        if (commandText != null) commandText.text = command;
     }
 
     void OnApplicationQuit()
     {
-        if (sp != null && sp.IsOpen)
+        if (serialPort != null && serialPort.IsOpen)
         {
-            sp.Write("S");
-            sp.Close();
+            serialPort.Write("S");
+            serialPort.Close();
         }
     }
 }
